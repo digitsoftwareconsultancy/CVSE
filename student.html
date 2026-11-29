@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="2026.11.28-S33b">
+<html lang="en"><head><meta name="app-version" content="2026.11.28-S35">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Student Portal</title>
@@ -150,7 +150,7 @@ input,select{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:10px
 </div>
 <div id="login" style="display:none">
   <div class="card">
-    <img id="lgLogo" alt="" style="display:none">
+    <img id="lgLogo" alt="" style="display:none" onerror="this.style.display='none'">
     <h1>Student Portal</h1>
     <div class="sch" id="lgSchool"></div>
     <label>Admission Number</label><input id="lgAdm" inputmode="text" autocomplete="username" placeholder="e.g. 1001">
@@ -299,6 +299,7 @@ async function startApp(){
   $('wName').innerText = 'Welcome, ' + (ls('cvse_sname') || 'Student');
   $('wSub').innerText = 'Adm No: ' + ls('cvse_sadm') + ' · Class ' + ls('cvse_sclass');
   $('avatarLetter').innerText = String(ls('cvse_sname') || 'S').trim().charAt(0).toUpperCase();
+  UI.schoolLogo($('avatarLetter'));   // S34 (N7)
   show($('gMsg'), 'Loading...', 'load');
   try{
     let r = await api('studenthome');
@@ -427,12 +428,21 @@ function ttStartDay(r){      // today; Sunday / holiday / no lessons today -> th
 }
 function ttDay(d){ TTSEL = d; TTWEEK = false; drawTT(); }
 function ttWeek(on){ TTWEEK = on; drawTT(); }
+// S35 (N9): each day uses the periods of the class's own day plan (r.periodsByDay); older servers send only r.periods
+function ttPer(r, d){ return (r.periodsByDay && r.periodsByDay[d]) || r.periods || []; }
 function ttWeekTable(r){
+  let rows = r.periods || [];
+  r.days.forEach(d => { if(ttPer(r, d).length > rows.length) rows = ttPer(r, d); });
   let h = '<div class="tw2"><table class="ttab ttsmall"><tr><th>Period</th>' + r.days.map(d => '<th>' + ttSh(d) + '</th>').join('') + '</tr>';
-  r.periods.forEach(p => {
+  rows.forEach((p, i) => {
     let lab = '<td>' + esc(p.label) + (p.time ? '<small>' + esc(p.time) + '</small>' : '') + '</td>';
-    if(!p.teaching){ h += '<tr>' + lab + '<td class="brk" colspan="' + r.days.length + '">🍽️ Break</td></tr>'; return; }
-    h += '<tr>' + lab + r.days.map(d => { let c = (r.cells[d] || {})[p.no]; return '<td>' + (c ? esc(c.subject) + (c.teacher ? '<small>' + esc(c.teacher) + '</small>' : '') : '-') + '</td>'; }).join('') + '</tr>';
+    let ofDay = r.days.map(d => ttPer(r, d)[i] || null);
+    if(ofDay.every(q => q && !q.teaching && q.time === p.time)){ h += '<tr>' + lab + '<td class="brk" colspan="' + r.days.length + '">🍽️ ' + esc(p.label || 'Break') + '</td></tr>'; return; }
+    h += '<tr>' + lab + r.days.map((d, k) => {
+      let q = ofDay[k]; if(!q) return '<td class="brk">–</td>';
+      let tm = q.time && q.time !== p.time ? '<small>' + esc(q.time) + '</small>' : '';
+      if(!q.teaching) return '<td class="brk">🍽️ ' + esc(q.label || 'Break') + tm + '</td>';
+      let c = (r.cells[d] || {})[q.no]; return '<td>' + (c ? esc(c.subject) + (c.teacher ? '<small>' + esc(c.teacher) + '</small>' : '') : '-') + tm + '</td>'; }).join('') + '</tr>';
   });
   return h + '</table></div>';
 }
@@ -442,7 +452,9 @@ function drawTT(){
   if(!TTWEEK){
     if(d !== r.today && r.today) h += '<div class="meta noprint" style="margin-top:6px">Today: ' + esc(r.holiday ? r.holiday : ttSh(r.today) + (r.days.indexOf(r.today) < 0 ? ' (no school)' : '')) + ' · showing ' + ttSh(d) + '</div>';
     h += '<div class="ttchips noprint">' + r.days.map(x => '<button class="ttchip' + (x === d ? ' on' : '') + '" data-nofb onclick="ttDay(\'' + x + '\')">' + ttSh(x) + '</button>').join('') + '</div><div class="ttday noprint">';
-    r.periods.forEach(p => {
+    let dp = ttPer(r, d);
+    if(!dp.length) h += '<div class="empty-note">No periods on this day.</div>';
+    dp.forEach(p => {
       if(!p.teaching){ h += '<div class="ttbrk">🍽️ ' + esc(p.label || 'Break') + (p.time ? ' · ' + esc(p.time) : '') + '</div>'; return; }
       let c = (r.cells[d] || {})[p.no];
       h += '<div class="ttcard' + (c ? '' : ' free') + '"><div class="pn">Period ' + p.no + (p.time ? ' · ' + esc(p.time) : '') + '</div><div class="sb">' + (c ? esc(c.subject) : 'Free') + '</div>' + (c && c.teacher ? '<div class="tc">' + esc(c.teacher) + '</div>' : '') + '</div>';
@@ -479,7 +491,7 @@ async function loadProfile(){
       '<div class="box"><div class="title">👨‍👩‍👦 Details</div>' + (r.details.map(d => '<div class="drow"><span>' + esc(d.label) + '</span><b>' + esc(d.value) + '</b></div>').join('') || '<div class="meta">No details on record.</div>') +
       '<div class="meta" style="margin-top:10px">Something wrong here? Please tell the school office.</div></div>' +
       '<div class="box"><div class="title">🔑 Password</div><div class="meta">Change the password you use to login.</div><div id="pwOk" class="msg"></div><div class="btnrow"><button class="btn b-purple" onclick="showSetPw(false)">Change password</button></div></div>' +
-      '<div class="box"><div class="school">' + (sc.logo ? '<img src="' + esc(sc.logo) + '" alt="">' : '') + '<div><b>' + esc(sc.name || '') + '</b><div class="meta">' + (sc.session ? 'Session ' + esc(sc.session) : '') + '</div></div></div></div>';
+      '<div class="box"><div class="school">' + (sc.logo ? '<img src="' + esc(sc.logo) + '" alt="" onerror="this.style.display=\'none\'">' : '') + '<div><b>' + esc(sc.name || '') + '</b><div class="meta">' + (sc.session ? 'Session ' + esc(sc.session) : '') + '</div></div></div></div>';
     if(r.hasPhoto) api('studentphoto', {}).then(x => {           // S17: the photo taken by the school
       let a = $('pAvatar'); if(!a || !x || !x.success || !x.photo) return;
       a.outerHTML = '<img id="pPhoto" src="' + esc(x.photo) + '" alt="My photo" style="width:96px;aspect-ratio:3/4;object-fit:cover;border-radius:12px;border:2px solid #e3f2fd;display:block;margin:0 auto 8px">';

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="2026.11.27-S31">
+<html lang="en"><head><meta name="app-version" content="2026.11.28-S34">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Archive Viewer</title>
@@ -199,6 +199,8 @@ function draw(){
     card('🧾', 'Receipts', 'Find and reprint an old receipt (marked ARCHIVE COPY)', aUrl('fees-receipts.html', s.part1.fileId), '#ef6c00');
   else h += '<div class="note">Part 1 "Start new session" was not run for ' + esc(CUR) + ' yet, so its fees are still in the live sheet: use Fees → Fee Reports / Receipts as usual.</div>';
   h += '</div>';
+  if(s.part1) h += '<div class="box" style="border-left-color:var(--blue)"><div class="title">📢 Notices of ' + esc(CUR) + '</div>' +   // S34 (N6)
+    card('📢', 'Notices', 'The notices of that year (read only)', aUrl('notices.html', s.part1.fileId), '#1976d2') + '</div>';
   h += '<div class="box" style="border-left-color:var(--purple)"><div class="title">🎓 Results and 📅 attendance of ' + esc(CUR) + '</div>';
   if(s.classes.length){
     h += '<div class="meta">Choose the class. Each class opens the copy made just before it was promoted.</div><div class="chips" style="margin-top:8px;flex-wrap:wrap">' +

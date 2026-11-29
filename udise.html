@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="2026.11.28-S33b">
+<html lang="en"><head><meta name="app-version" content="2026.11.28-S34">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>UDISE+ and APAAR</title>
@@ -215,7 +215,8 @@ async function init(){
     $('uCls').innerHTML = o + '<option value="ALL">All classes (one Excel)</option>'; $('aCls').innerHTML = '<option value="ALL">All classes</option>' + o;
     $('fullRow').style.display = r.canFull ? '' : 'none';
     if(!r.udise) show($('gMsg'), '⚠️ The UDISE code of the school is empty. Admin: Settings → School info → UDISE code (11 digits).', 'warn');
-    if(new URLSearchParams(location.search).get('p') === 'apaar') udPart('ap');
+    let uq = new URLSearchParams(location.search);
+    if(uq.get('p') === 'apaar'){ udPart('ap'); if(uq.get('cls')){ $('aCls').value = uq.get('cls'); if($('aCls').value) loadAp(); } }   // S34 (N5): back from a record = the same list again
   }catch(e){ show($('gMsg'), '❌ Could not connect. Check the internet and try again.', 'err'); }
 }
 async function loadUd(){
@@ -248,6 +249,7 @@ function dlUd(){
 async function loadAp(){
   let b = $('bAp'), m = $('aMsg'); b.disabled = true; show(m, 'Loading... please wait', 'load'); $('apOut').innerHTML = '';
   try{
+    try{ history.replaceState(history.state, '', 'udise.html?p=apaar&cls=' + encodeURIComponent($('aCls').value)); }catch(e){}   // S34 (N5): Back from a record finds the same list
     let r = await apiGet('apaarlist', {cls:$('aCls').value}); b.disabled = false;
     if(!r.success){ show(m, '❌ ' + (r.error || 'Could not load.'), 'err'); return; }
     hide(m); AP = r;
@@ -257,7 +259,7 @@ async function loadAp(){
     r.groups.forEach(g => {
       let l = r.list.filter(x => x.group === g.key); if(!l.length) return;
       h += '<div class="grp ' + g.key + '"><h4><span>' + esc(g.title) + '</span><span class="pill">' + l.length + '</span></h4><div class="meta">' + esc(g.help) + '</div>' +
-        l.map(x => '<div class="who"><a href="student-record.html?adm=' + encodeURIComponent(x.adm) + '">' + esc(x.name) + '</a><small>Class ' + esc(x.cls) + (x.roll ? ' · Roll ' + esc(x.roll) : '') + ' · Adm ' + esc(x.adm) + (x.pen ? ' · PEN ' + esc(x.pen) : '') + (x.mobile ? ' · 📞 ' + esc(x.mobile) : '') + '</small></div>').join('') + '</div>';
+        l.map(x => '<div class="who"><a href="student-record.html?adm=' + encodeURIComponent(x.adm) + '&back=' + encodeURIComponent('udise.html?p=apaar&cls=' + encodeURIComponent(r.cls)) + '">' + esc(x.name) + '</a><small>Class ' + esc(x.cls) + (x.roll ? ' · Roll ' + esc(x.roll) : '') + ' · Adm ' + esc(x.adm) + (x.pen ? ' · PEN ' + esc(x.pen) : '') + (x.mobile ? ' · 📞 ' + esc(x.mobile) : '') + '</small></div>').join('') + '</div>';
     });
     $('apOut').innerHTML = h;
   }catch(e){ b.disabled = false; show(m, '❌ Could not connect. Check the internet and try again.', 'err'); }

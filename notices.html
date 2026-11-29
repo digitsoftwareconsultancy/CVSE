@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="2026.11.27-S31">
+<html lang="en"><head><meta name="app-version" content="2026.11.28-S34">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Notices</title>
@@ -206,7 +206,7 @@ async function loadList(old){
     let r = await apiGet('noticelist', OLD ? {old:1} : {});
     if(!r.success){ $('list').innerHTML = ''; show($('gMsg'), '❌ ' + (r.error || 'Could not load.'), 'err'); return; }
     D = r; hide($('gMsg'));
-    $('writeRow').style.display = r.writer ? '' : 'none'; $('whichChips').style.display = r.writer ? '' : 'none';
+    $('writeRow').style.display = r.writer && !UI.arch ? '' : 'none'; $('whichChips').style.display = r.writer ? '' : 'none';   // S34 (N6): an archive copy is read only
     if(r.writer === 'CT') $('topMeta').innerText = 'Notices for the students and parents of your class (' + (r.ctClasses || []).join(', ') + '), and notices for staff from the office.';
     draw();
     if(!OLD){ try{ UI.bellSeen(USER.username, r.notices.map(n => n.id)); }catch(e){} }
@@ -219,8 +219,8 @@ function draw(){
   $('list').innerHTML = list.map(n => '<div class="box ntc' + (n.pinned && !OLD ? ' pin' : '') + (OLD ? ' old' : '') + '"><div class="title" style="font-size:15.5px">' + (n.pinned ? '📌 ' : '') + esc(n.title) +
     (!OLD && seen.indexOf(String(n.id)) < 0 ? '<span class="ntcNew">NEW</span>' : '') + '</div>' +
     '<div class="tx">' + esc(n.text).replace(/\n/g, '<br>') + '</div>' +
-    '<div class="mt">For: ' + esc(n.forText) + (n.forKey !== 'STAFF' ? ' · ' + esc(n.classesText) : '') + '<br>' + (n.removed ? '🗑 Removed' : 'Shows until ' + esc(n.until)) + ' · by ' + esc(n.byName) + ' · ' + esc(n.at) + (n.edited ? ' · changed ' + esc(n.edited) : '') + '</div>' +
-    (n.canEdit && !OLD ? '<div class="ibtn"><button class="btn b-blue" data-nofb onclick="openForm(\'' + esc(n.id) + '\')">✏️ Change</button><button class="btn b-red" id="rm_' + esc(n.id) + '" onclick="removeN(\'' + esc(n.id) + '\')">🗑 Remove</button></div><div class="msg" id="rmMsg_' + esc(n.id) + '"></div>' : '') +
+    '<div class="mt">For: ' + esc(n.forText) + (n.forKey !== 'STAFF' ? ' · ' + esc(n.classesText) : '') + '<br>' + (n.removed ? '🗑 Removed' : n.ended ? '🔚 Ended at Start new session (class notice)' : 'Shows until ' + esc(n.until)) + ' · by ' + esc(n.byName) + ' · ' + esc(n.at) + (n.edited ? ' · changed ' + esc(n.edited) : '') + '</div>' +
+    (n.canEdit && !OLD && !UI.arch ? '<div class="ibtn"><button class="btn b-blue" data-nofb onclick="openForm(\'' + esc(n.id) + '\')">✏️ Change</button><button class="btn b-red" id="rm_' + esc(n.id) + '" onclick="removeN(\'' + esc(n.id) + '\')">🗑 Remove</button></div><div class="msg" id="rmMsg_' + esc(n.id) + '"></div>' : '') +
     '</div>').join('');
 }
 function drawClasses(){

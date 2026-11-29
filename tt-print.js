@@ -2,7 +2,10 @@
  * Used by: timetable-builder.html, class-dashboard.html, subject-dashboard.html
  * Needs on the page:  const WEB_URL = "..."   (same WEB_URL as every file)
  * Reads:              localStorage cvse_token
- * School name, address, logo and periods always come from the Settings tab (getfullsettings).
+ * School name, address, logo come from the Settings tab (getfullsettings).
+ * S35 (N9): periods come from ⏰ School timings (gettimings): every class prints with ITS OWN day plans
+ * (a shorter Saturday shows "–" in the missing periods, a different time is written in the cell).
+ * A teacher (or a day) whose classes are in different timing sets prints as rows sorted by clock time.
  * Three prints (same layout as the Timetable page):
  *   TTP_printClass(className)          Day x Period grid of one class
  *   TTP_printTeacher(username, name)   Day x Period grid of one teacher (subject row + class row) + weekly counts
@@ -38,7 +41,7 @@ function TTP_period(p){
   return {no:String(no), label:String(label), display:String(label), time:String(p.time || ''), type:type, isTeaching:teaching};
 }
 
-// school details + periods from Settings (nothing typed in code)
+// school details + periods from Settings (nothing typed in code) + S35 (N9) the timing sets
 async function TTP_school(){
   var res = await TTP_get('getfullsettings');
   var m = res.settings || res || {};
@@ -47,8 +50,33 @@ async function TTP_school(){
   for(var i = 1; i <= total; i++){
     list.push(TTP_period({no:i, time:m['Period_' + i] || '', type:m['Period_' + i + '_Type'] || 'Teaching', label:m['Period_' + i + '_Label'] || ('P-' + i)}));
   }
-  return {name:m['School_Name'] || '', address:m['School_Address'] || '', logo:m['Logo Path'] || '', periods:list};
+  var tim = null;
+  try{ tim = await TTP_get('gettimings'); if(!tim || !tim.sets) tim = null; }catch(e){ tim = null; }
+  return {name:m['School_Name'] || '', address:m['School_Address'] || '', logo:m['Logo Path'] || '', periods:list, tim:tim};
 }
+// S35 (N9): the timing set of a class, and its periods on one day ([] = no periods that day)
+function TTP_setOf(s, cls){
+  if(!s.tim) return null;
+  var i = s.tim.classSet ? s.tim.classSet[String(cls || '').toUpperCase()] : undefined;
+  return s.tim.sets[i === undefined ? 0 : i] || s.tim.sets[0];
+}
+function TTP_planFor(s, cls, day){
+  var set = TTP_setOf(s, cls);
+  if(!set) return s.periods;
+  for(var i = 0; i < set.plans.length; i++){
+    if(set.plans[i].days.indexOf(String(day).toUpperCase()) > -1) return set.plans[i].periods.map(TTP_period);
+  }
+  return [];
+}
+// the longest day of a class = the columns of its print
+function TTP_cols(s, cls){
+  var best = [];
+  TTP_DAYS.forEach(function(d){ var l = TTP_planFor(s, cls, d); if(l.length > best.length) best = l; });
+  return best.length ? best : s.periods;
+}
+function TTP_dayName(d){ return d.charAt(0) + d.slice(1).toLowerCase(); }
+// "1st Period · 08:00 - 08:40" rows sorted by clock time (teacher / day prints with classes in different timing sets)
+function TTP_minOf(t){ var m = /(\d{1,2})[:.](\d{2})/.exec(String(t || '')); if(!m) return 9999; var h = +m[1]; if(h >= 1 && h <= 6) h += 12; return h * 60 + (+m[2]); }
 
 function TTP_header(s){
   var logo = s.logo ? '<img src="' + TTP_esc(s.logo) + '" style="height:45px;max-width:80px;object-fit:contain" onerror="this.style.display=\'none\'">' : '';
@@ -116,16 +144,22 @@ async function TTP_printClass(className){
     });
     var grid = {};
     rows.forEach(function(r){ if(!grid[r.Day]) grid[r.Day] = {}; if(!grid[r.Day][r.No]) grid[r.Day][r.No] = []; grid[r.Day][r.No].push(r); });
+    var cols = TTP_cols(s, className), set = TTP_setOf(s, className);
     var html = TTP_css(false) + TTP_header(s) + '<div class="title">Class Time Table - ' + TTP_esc(className) + '</div>' +
-      '<table><thead>' + TTP_head(s.periods, '<th>Day</th>') + '</thead><tbody>';
+      (set && s.tim.sets.length > 1 ? '<div class="sub" style="font-weight:400">School timings: ' + TTP_esc(set.name) + '</div>' : '') +
+      '<table><thead>' + TTP_head(cols, '<th>Day</th>') + '</thead><tbody>';
     TTP_DAYS.forEach(function(d){
+      var dp = TTP_planFor(s, className, d);
       html += '<tr><td class="dayCell">' + d.slice(0, 3) + '</td>';
-      s.periods.forEach(function(p){
-        if(!p.isTeaching){ html += '<td class="breakCell">' + TTP_esc(p.label) + '</td>'; return; }
+      cols.forEach(function(h, i){
+        var p = dp[i];
+        if(!p){ html += '<td class="breakCell">–</td>'; return; }
+        var tm = p.time && p.time !== h.time ? '<small class="tc">' + TTP_esc(p.time) + '</small>' : '';
+        if(!p.isTeaching){ html += '<td class="breakCell">' + TTP_esc(p.label) + tm + '</td>'; return; }
         var arr = (grid[d] || {})[p.no] || [];
-        if(arr.length > 1) html += '<td class="eleCell">' + arr.map(function(c){ return '<b class="sb">' + TTP_esc(c.Subject) + '</b><small class="tc">' + TTP_esc(c.Teacher) + '</small>'; }).join('<hr style="margin:2px;border:0;border-top:1px solid #9bb">') + '</td>';
-        else if(arr.length === 1) html += '<td><b class="sb">' + TTP_esc(arr[0].Subject) + '</b><small class="tc">' + TTP_esc(arr[0].Teacher) + '</small></td>';
-        else html += '<td></td>';
+        if(arr.length > 1) html += '<td class="eleCell">' + arr.map(function(c){ return '<b class="sb">' + TTP_esc(c.Subject) + '</b><small class="tc">' + TTP_esc(c.Teacher) + '</small>'; }).join('<hr style="margin:2px;border:0;border-top:1px solid #9bb">') + tm + '</td>';
+        else if(arr.length === 1) html += '<td><b class="sb">' + TTP_esc(arr[0].Subject) + '</b><small class="tc">' + TTP_esc(arr[0].Teacher) + '</small>' + tm + '</td>';
+        else html += '<td>' + tm + '</td>';
       });
       html += '</tr>';
     });
@@ -144,37 +178,62 @@ async function TTP_printTeacher(username, teacherName){
     var s = await TTP_school();
     var res = await TTP_get('gettimetableforteacher', {username:username});
     var rows = (res.timetable || res.rows || []).map(function(r){
-      return {Day:String(r.day || r.Day || '').toUpperCase(), No:String(r.periodNo || r.Period_No || ''), Grade:r.className || r.Grade || '', Subject:r.subject || r.Subject || ''};
+      return {Day:String(r.day || r.Day || '').toUpperCase(), No:String(r.periodNo || r.Period_No || ''), Grade:r.className || r.Grade || '', Subject:r.subject || r.Subject || '',
+        Time:r.time || '', Label:r.periodLabel || '', Start:(r.startMin === null || r.startMin === undefined) ? TTP_minOf(r.time) : r.startMin};
     });
-    var grid = {}, counts = {};
+    var grid = {}, counts = {}, sets = {};
     rows.forEach(function(r){
       if(!grid[r.Day]) grid[r.Day] = {};
       grid[r.Day][r.No] = r;
       var sub = String(r.Subject || '').trim().toUpperCase();
       if(sub) counts[sub] = (counts[sub] || 0) + 1;
+      var st = TTP_setOf(s, r.Grade); sets[st ? st.name : ''] = r.Grade;
     });
+    var names = Object.keys(sets);
     var html = TTP_css(false) + TTP_header(s) + '<div class="title">Time Table</div>' +
-      '<div class="sub">Teacher\'s Name : ' + TTP_esc(teacherName || username) + '</div>' +
-      '<table><thead>' + TTP_head(s.periods, '<th>Day</th>') + '</thead><tbody>';
-    TTP_DAYS.forEach(function(d){
-      html += '<tr><td rowspan="2" class="dayCell">' + d.charAt(0) + d.slice(1).toLowerCase() + '</td>';
-      s.periods.forEach(function(p){
-        if(!p.isTeaching){ html += '<td class="breakCell">' + TTP_esc(p.label) + '</td>'; return; }
-        var c = (grid[d] || {})[p.no];
-        html += '<td>' + (c ? '<b class="sb">' + TTP_esc(c.Subject) + '</b>' : '') + '</td>';
+      '<div class="sub">Teacher\'s Name : ' + TTP_esc(teacherName || username) + '</div>';
+    if(names.length > 1){
+      // S35 (N9): classes in different timing sets → one line per period, sorted by clock time, the time on every line
+      html += '<div class="sub" style="font-weight:400">Classes with different school timings (' + TTP_esc(names.join(', ')) + '): periods in order of time.</div>' +
+        '<table><thead><tr><th style="width:90px">Day</th><th style="width:120px">Time</th><th>Period</th><th>Class</th><th>Subject</th></tr></thead><tbody>';
+      TTP_DAYS.forEach(function(d){
+        var list = rows.filter(function(r){ return r.Day === d; }).sort(function(a, b){ return (a.Start - b.Start) || (+a.No - +b.No); });
+        if(!list.length){ html += '<tr><td class="dayCell">' + TTP_dayName(d) + '</td><td colspan="4" class="breakCell">–</td></tr>'; return; }
+        list.forEach(function(r, i){
+          html += '<tr>' + (i ? '' : '<td rowspan="' + list.length + '" class="dayCell">' + TTP_dayName(d) + '</td>') + '<td>' + TTP_esc(r.Time) + '</td><td>' + TTP_esc(r.Label || ('P-' + r.No)) + '</td><td><b class="sb">' + TTP_esc(r.Grade) + '</b></td><td>' + TTP_esc(r.Subject) + '</td></tr>';
+        });
       });
-      html += '</tr><tr>';
-      s.periods.forEach(function(p){
-        if(!p.isTeaching){ html += '<td class="breakCell"><small>' + TTP_esc(p.type) + '</small></td>'; return; }
-        var c = (grid[d] || {})[p.no];
-        html += '<td>' + (c ? TTP_esc(c.Grade) : '') + '</td>';
+      html += '</tbody></table>';
+    }else{
+      var cls = names.length ? sets[names[0]] : '', cols = cls ? TTP_cols(s, cls) : s.periods;
+      html += '<table><thead>' + TTP_head(cols, '<th>Day</th>') + '</thead><tbody>';
+      TTP_DAYS.forEach(function(d){
+        var dp = cls ? TTP_planFor(s, cls, d) : s.periods;
+        html += '<tr><td rowspan="2" class="dayCell">' + TTP_dayName(d) + '</td>';
+        cols.forEach(function(h, i){
+          var p = dp[i];
+          if(!p){ html += '<td class="breakCell">–</td>'; return; }
+          var tm = p.time && p.time !== h.time ? '<small class="tc">' + TTP_esc(p.time) + '</small>' : '';
+          if(!p.isTeaching){ html += '<td class="breakCell">' + TTP_esc(p.label) + tm + '</td>'; return; }
+          var c = (grid[d] || {})[p.no];
+          html += '<td>' + (c ? '<b class="sb">' + TTP_esc(c.Subject) + '</b>' : '') + tm + '</td>';
+        });
+        html += '</tr><tr>';
+        cols.forEach(function(h, i){
+          var p = dp[i];
+          if(!p){ html += '<td class="breakCell"></td>'; return; }
+          if(!p.isTeaching){ html += '<td class="breakCell"><small>' + TTP_esc(p.type) + '</small></td>'; return; }
+          var c = (grid[d] || {})[p.no];
+          html += '<td>' + (c ? TTP_esc(c.Grade) : '') + '</td>';
+        });
+        html += '</tr>';
       });
-      html += '</tr>';
-    });
+      html += '</tbody></table>';
+    }
     var chips = Object.keys(counts).map(function(sub){
       return '<div class="chip">' + TTP_esc(sub) + ' <span>' + counts[sub] + '</span></div>';
     }).join('');
-    html += '</tbody></table><div class="sumRow">' + chips + '<div class="tot">Total no. of Classes per Week <span>' + rows.length + '</span></div></div>';
+    html += '<div class="sumRow">' + chips + '<div class="tot">Total no. of Classes per Week <span>' + rows.length + '</span></div></div>';
     if(!rows.length) html += '<p style="text-align:center;margin-top:14px">No data found. No periods are allotted to this teacher yet.</p>';
     TTP_show(w, html);
   }catch(e){ TTP_fail(w, e); }
@@ -189,35 +248,54 @@ async function TTP_printDay(day){
     var s = await TTP_school();
     var res = await TTP_get('gettimetable', {day:day});
     var rows = (res.timetable || res.rows || []).map(function(r){
-      return {TeacherName:r.teacher || r.TeacherName || '', TeacherUsername:r.teacherUsername || '', No:String(r.periodNo || r.Period_No || ''), Grade:r.className || r.Grade || '', Subject:r.subject || r.Subject || ''};
+      return {TeacherName:r.teacher || r.TeacherName || '', TeacherUsername:r.teacherUsername || '', No:String(r.periodNo || r.Period_No || ''), Grade:r.className || r.Grade || '', Subject:r.subject || r.Subject || '',
+        Time:r.time || '', Start:(r.startMin === null || r.startMin === undefined) ? TTP_minOf(r.time) : r.startMin};
     });
-    var by = {};
+    var by = {}, sets = {};
     rows.forEach(function(r){
+      var st = TTP_setOf(s, r.Grade); sets[st ? st.name : ''] = r.Grade;
       var k = r.TeacherUsername || r.TeacherName;
       if(!k) return;
-      if(!by[k]) by[k] = {name:r.TeacherName, periods:{}};
-      by[k].periods[r.No] = r;
+      if(!by[k]) by[k] = {name:r.TeacherName, periods:{}, list:[]};
+      by[k].periods[r.No] = r; by[k].list.push(r);
     });
-    var list = Object.keys(by).map(function(k){ return by[k]; });
+    var list = Object.keys(by).map(function(k){ return by[k]; }), names = Object.keys(sets);
     var html = TTP_css(true) + TTP_header(s) + '<div class="title">Time Table</div>' +
-      '<div class="dayBar">' + TTP_esc(day) + '</div>' +
-      '<table><thead>' + TTP_head(s.periods, '<th style="width:30px">Sl.No.</th><th style="width:100px">Teacher</th>') + '</thead><tbody>';
+      '<div class="dayBar">' + TTP_esc(day) + '</div>';
+    if(names.length > 1){
+      // S35 (N9): classes with different school timings on this day → each teacher's periods in order of time, the time in every cell
+      var max = 0; list.forEach(function(t){ t.list.sort(function(a, b){ return (a.Start - b.Start) || (+a.No - +b.No); }); max = Math.max(max, t.list.length); });
+      html += '<table><thead><tr><th style="width:30px">Sl.No.</th><th style="width:100px">Teacher</th>';
+      for(var i = 0; i < max; i++) html += '<th>' + (i + 1) + '</th>';
+      html += '</tr></thead><tbody>';
+      list.forEach(function(t, n){
+        html += '<tr><td class="dayCell">' + (n + 1) + '</td><td style="font-weight:700">' + TTP_esc(t.name) + '</td>';
+        for(var j = 0; j < max; j++){ var c = t.list[j]; html += '<td>' + (c ? '<small class="tc">' + TTP_esc(c.Time) + '</small><b class="sb">' + TTP_esc(c.Grade) + '</b>' + TTP_esc(c.Subject) : '') + '</td>'; }
+        html += '</tr>';
+      });
+      if(!list.length) html += '<tr><td colspan="' + (max + 2) + '">No data found for ' + TTP_esc(day) + '. Save the timetable first.</td></tr>';
+      html += '</tbody></table><p style="font-size:11px;text-align:center">Classes on this day use different school timings, so each teacher\'s periods are listed in order of time.</p>';
+      TTP_show(w, html); return;
+    }
+    var cols = names.length ? TTP_planFor(s, sets[names[0]], day) : s.periods;
+    if(!cols.length) cols = s.periods;
+    html += '<table><thead>' + TTP_head(cols, '<th style="width:30px">Sl.No.</th><th style="width:100px">Teacher</th>') + '</thead><tbody>';
     list.forEach(function(t, i){
       html += '<tr><td rowspan="2" class="dayCell">' + (i + 1) + '</td><td rowspan="2" style="font-weight:700">' + TTP_esc(t.name) + '</td>';
-      s.periods.forEach(function(p){
+      cols.forEach(function(p){
         if(!p.isTeaching){ html += '<td class="breakCell">' + TTP_esc(p.label) + '</td>'; return; }
         var c = t.periods[p.no];
         html += '<td>' + (c ? TTP_esc(c.Grade) : '') + '</td>';
       });
       html += '</tr><tr>';
-      s.periods.forEach(function(p){
+      cols.forEach(function(p){
         if(!p.isTeaching){ html += '<td class="breakCell"><small>' + TTP_esc(p.type) + '</small></td>'; return; }
         var c = t.periods[p.no];
         html += '<td>' + (c ? '<b class="sb">' + TTP_esc(c.Subject) + '</b>' : '') + '</td>';
       });
       html += '</tr>';
     });
-    if(!list.length) html += '<tr><td colspan="' + (s.periods.length + 2) + '">No data found for ' + TTP_esc(day) + '. Save the timetable first.</td></tr>';
+    if(!list.length) html += '<tr><td colspan="' + (cols.length + 2) + '">No data found for ' + TTP_esc(day) + '. Save the timetable first.</td></tr>';
     html += '</tbody></table>';
     TTP_show(w, html);
   }catch(e){ TTP_fail(w, e); }

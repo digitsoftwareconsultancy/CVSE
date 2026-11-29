@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="2026.11.28-S33b">
+<html lang="en"><head><meta name="app-version" content="2026.11.28-S34">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Office</title>
@@ -191,6 +191,7 @@ function maskD(el){
 $('wName').innerText = 'Welcome, ' + (USER.name || 'User'); $('wSub').innerText = 'Username: ' + USER.username;
 $('roleBadge').innerText = USER.role === 'accountant' ? 'OFFICE STAFF' : 'ADMIN';   // S25 (F22): role value stays 'accountant', screen says Office Staff
 $('avatarLetter').innerText = String(USER.name || 'U').trim().charAt(0).toUpperCase();
+UI.schoolLogo($('btnMyProfile'));   // S34 (N7): school logo in the circle (still opens My Profile)
 
 
 

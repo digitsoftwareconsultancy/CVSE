@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="2026.11.26-S27">
+<html lang="en"><head><meta name="app-version" content="2026.11.28-S35">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Timetable Builder</title>
@@ -147,7 +147,24 @@ async function loadSchoolAndPeriods(){
   let total = parseInt(m['Total_Periods'] || 8) || 8, list = [];
   for(let i = 1; i <= total; i++) list.push(normalizePeriod({no:i, time:m['Period_' + i] || '', type:m['Period_' + i + '_Type'] || 'Teaching', label:m['Period_' + i + '_Label'] || ('P-' + i)}));
   cfg.list = list;
-  $('schoolHeaderPreview').innerText = total + ' periods a day: ' + cfg.list.map(p => p.label + (p.isTeaching ? '' : ' (break)')).join(' · ') + '. Period times come from Settings → School.';
+  // S35 (N9): ⏰ School timings – each class has its own day plans (a day may have fewer periods)
+  try{ let t = await apiGet('gettimings'); TIM = (t && t.success && t.sets) ? t : null; }catch(e){ TIM = null; }
+  showPlanLine();
+}
+var TIM = null;
+function setOf(grade){ if(!TIM) return null; let i = (TIM.classSet || {})[String(grade || '').toUpperCase()]; return TIM.sets[i === undefined ? 0 : i] || TIM.sets[0]; }
+function dayList(day, grade){
+  let st = setOf(grade === undefined ? (LOADED || $('gradeSel').value) : grade);
+  if(!st) return cfg.list;
+  let pl = st.plans.find(x => x.days.indexOf(day) > -1);
+  return pl ? pl.periods.map(x => normalizePeriod({no:x.no, time:x.time, type:x.type, label:x.label})) : [];
+}
+function showPlanLine(){
+  let g = $('gradeSel').value, st = g ? setOf(g) : null;
+  if(!st){ $('schoolHeaderPreview').innerText = cfg.list.length + ' periods a day: ' + cfg.list.map(p => p.label + (p.isTeaching ? '' : ' (break)')).join(' · ') + '. Times come from Settings → School → ⏰ School timings.'; return; }
+  let parts = st.plans.map(pl => pl.name + ': ' + pl.periods.filter(x => x.teaching).length + ' periods (' + (pl.periods[0] ? pl.periods[0].time.split(' - ')[0] : '') + ' – ' + (pl.periods.length ? pl.periods[pl.periods.length - 1].time.split(' - ').pop() : '') + ')');
+  let free = DAYS.filter(d => !st.plans.some(pl => pl.days.indexOf(d) > -1));
+  $('schoolHeaderPreview').innerText = 'Class ' + g + ' uses the timings "' + st.name + '". ' + parts.join(' · ') + (free.length ? ' · no periods on ' + free.map(d => d.charAt(0) + d.slice(1).toLowerCase()).join(', ') : '') + '. Change them in Settings → School → ⏰ School timings.';
 }
 function getSchoolHeaderHTML(){ return '<b>' + esc((schoolInfo.name || '').toUpperCase()) + '</b>'; }
 async function loadClasses(){
@@ -185,12 +202,12 @@ async function loadBuilder(){
   try{
     await Promise.all([loadSchoolAndPeriods(), loadTeachersRobust(), loadSubjectsForGrade(grade)]);
     fillTeacherPrint();
-    let [dataRes, mRes, eRes] = await Promise.all([apiGet('gettimetable', {className:grade}), apiGet('getoccupiedmap'), apiGet('getelectivemap', {grade:grade})]);
+    let [dataRes, mRes, eRes] = await Promise.all([apiGet('gettimetable', {className:grade}), apiGet('getoccupiedmap', {grade:grade}), apiGet('getelectivemap', {grade:grade})]);
     existingData = toArray(dataRes.timetable || []).map(r => ({Day:String(r.day || '').toUpperCase(), Period_No:String(r.periodNo || r.Period_No), Subject:String(r.subject || '').trim(), TeacherUsername:String(r.teacherUsername || r.teacherUser || '').toUpperCase().trim(), TeacherName:String(r.teacher || r.teacherName || '').toUpperCase().trim(), TeacherNameOrig:r.teacher || '', Group:String(r.group || r.Group || ''), IsElective:String(r.isElective || r.IsElective || '').toUpperCase()}));
     occupiedMap = mRes.map || {}; electiveLookup = mRes.electiveLookup || {};
     takeGroups(eRes, grade);
   }catch(e){ show($('gMsg'), '❌ Could not load class ' + grade + '. Check the internet and try again.', 'err'); return; }
-  LOADED = grade; DIRTY = false; hide($('gMsg'));
+  LOADED = grade; DIRTY = false; hide($('gMsg')); showPlanLine();
   if(!subjects.length) show($('gMsg'), '⚠️ Class ' + grade + ' has no subjects in Subject Master yet. Add them there first.', 'warn');
   $('builderBox').style.display = '';
   drawEle(); renderGrid(grade);
@@ -238,8 +255,9 @@ function tOpts(day, per, cur, curName){
 function sOpts(cur){ return '<option value="">- Subject -</option>' + subjects.map(n => '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>').join(''); }
 function renderGrid(grade){
   $('dayChips').innerHTML = DAYS.map(d => '<button class="chip' + (d === DAY ? ' on' : '') + '" type="button" data-nofb onclick="pickDay(\'' + d + '\')">' + d.charAt(0) + d.slice(1, 3).toLowerCase() + '</button>').join('');
-  let day = DAY, h = '';
-  cfg.list.forEach(p => {
+  let day = DAY, h = '', dl = dayList(day);
+  if(!dl.length) h = '<div class="box"><div class="empty-note">No periods for class ' + esc(grade) + ' on ' + esc(day.charAt(0) + day.slice(1).toLowerCase()) + ' (its ⏰ School timings).</div></div>';
+  dl.forEach(p => {
     if(!p.isTeaching){ h += '<div class="brk">' + esc(p.label) + (p.time ? ' · ' + esc(p.time) : '') + '</div>'; return; }
     let head = '<h4>' + esc(p.display) + ' <small>' + esc(p.time || '') + '</small></h4>', ce = getElectiveForCell(day, p.no);
     if(ce && ce.length){
@@ -257,7 +275,7 @@ function renderGrid(grade){
         '<button class="mini" type="button" data-nofb onclick="makeElective(\'' + day + '\',\'' + p.no + '\')">⚡ Make Elective</button></div>';
     }
   });
-  $('builder').innerHTML = h || '<div class="box"><div class="empty-note">No periods set. Set them in Settings → School.</div></div>';
+  $('builder').innerHTML = h || '<div class="box"><div class="empty-note">No periods set. Set them in Settings → School → ⏰ School timings.</div></div>';
   if($('weekFold').open) drawWeek();
 }
 function pickDay(d){ captureGrid(); DAY = d; renderGrid(LOADED); }
@@ -287,10 +305,13 @@ function dropOption(day, period, subject){ captureGrid(); existingData = existin
 function addOption(day, period, subject){ if(!subject) return; captureGrid(); let g = (existingData.find(r => r.Day == day && String(r.Period_No) == String(period) && r.IsElective == 'YES') || {}).Group || ''; existingData.push({Day:day, Period_No:String(period), Subject:subject, TeacherUsername:'', TeacherName:'', Group:g, IsElective:'YES'}); markDirty(); renderGrid(LOADED); }
 function drawWeek(){
   captureGrid();
-  let h = '<table><tr><th>Day</th>' + cfg.list.map(p => '<th>' + esc(p.label) + '</th>').join('') + '</tr>';
+  let cols = []; DAYS.forEach(d => { let l = dayList(d); if(l.length > cols.length) cols = l; });       // S35 (N9): the longest day = the columns
+  let h = '<table><tr><th>Day</th>' + cols.map(p => '<th>' + esc(p.label) + '</th>').join('') + '</tr>';
   DAYS.forEach(d => {
-    h += '<tr><th>' + d.slice(0, 3) + '</th>' + cfg.list.map(p => {
-      if(!p.isTeaching) return '<td class="b">–</td>';
+    let dl = dayList(d);
+    h += '<tr><th>' + d.slice(0, 3) + '</th>' + cols.map((c0, i) => {
+      let p = dl[i];
+      if(!p || !p.isTeaching) return '<td class="b">–</td>';
       let e = existingData.filter(r => r.Day === d && String(r.Period_No) === String(p.no));
       if(!e.length) return '<td></td>';
       let ele = e.filter(r => r.IsElective === 'YES');
@@ -307,7 +328,7 @@ async function saveAll(){
   existingData.forEach(r => {
     if(r.IsElective === 'YES'){ rows.push({Day:r.Day, Grade:grade, className:grade, Period_No:r.Period_No, Subject:r.Subject, TeacherUsername:'', TeacherName:'', Group:r.Group, IsElective:'YES'}); return; }
     if(!r.Subject) return;
-    if(!r.TeacherUsername){ noT.push(r.Day.slice(0, 3) + ' ' + ((cfg.list.find(p => p.no === String(r.Period_No)) || {}).label || 'P-' + r.Period_No)); return; }
+    if(!r.TeacherUsername){ noT.push(r.Day.slice(0, 3) + ' ' + ((dayList(r.Day).find(p => p.no === String(r.Period_No)) || {}).label || 'P-' + r.Period_No)); return; }
     rows.push({Day:r.Day, Grade:grade, className:grade, Period_No:r.Period_No, Subject:r.Subject, TeacherUsername:r.TeacherUsername, TeacherName:r.TeacherNameOrig || r.TeacherName, Group:'', IsElective:'NO'});
   });
   if(noT.length){ show(m, '❌ Choose the teacher for: ' + noT.join(', ') + '. Nothing was saved.', 'err'); return; }

@@ -1,5 +1,5 @@
 /* ui.js - one shared helper for every page (button feedback, messages, confirm box, date fields).
-   <meta name="app-version" content="2026.11.27-S31">
+   <meta name="app-version" content="2026.11.28-S34">
    Load it with <script src="ui.js"></script> before the page's own script.
 
    1. BUTTON FEEDBACK: when a button is tapped and the page asks the server, the button changes at once
@@ -433,6 +433,18 @@
   UI.innerOpen = function(close){ if(NAV.inner){ NAV.inner = close; return; } NAV.inner = close; navPush('inner'); };
   UI.innerClosed = function(){ if(!NAV.inner) return; NAV.inner = null; NAV.skip++; NAV.pushed = Math.max(0, NAV.pushed - 1); try{ history.back(); }catch(e){ NAV.skip--; } };
   UI.innerBack = function(){ if(!NAV.inner) return false; var c = NAV.inner; UI.innerClosed(); try{ c(); }catch(e){} return true; };
+  /* S34 (N5): a page opened from another page gets back=<that page + its state> (UI.backLink()); its Back returns there.
+     UI.backTo(dflt) = the safe back address (only a page of this app: name.html + query, no other site) or dflt. */
+  UI.backLink = function(){ return encodeURIComponent(location.pathname.split('/').pop() + location.search); };
+  UI.backTo = function(dflt){
+    try{ var b = new URLSearchParams(location.search).get('back') || ''; if(/^[a-z0-9_-]+\.html(\?[^#]*)?$/i.test(b)) return b; }catch(e){}
+    return dflt;
+  };
+  // the page we came from, if it is <page> of this app (keeps its query, e.g. the record's back=) – else dflt
+  UI.refBack = function(page, dflt){
+    try{ var r = new URL(doc.referrer); if(r.origin === location.origin && r.pathname.split('/').pop() === page) return page + r.search; }catch(e){}
+    return dflt;
+  };
   UI.goBack = function(url){
     if(UI.innerBack()) return;
     if(UI.arch) url = 'archive.html' + (UI.archSession ? '?s=' + encodeURIComponent(UI.archSession) : '');   // S31: back to the Archive Viewer
@@ -475,6 +487,34 @@
   UI.bellSeen = function(who, ids){
     try{ var s = bellSeenSet(who); (ids || []).forEach(function(i){ i = String(i); if(s.indexOf(i) < 0) s.push(i); }); localStorage.setItem(bellKey(who), JSON.stringify(s.slice(-300))); }catch(e){}
     var b = doc.getElementById('uiBell'); if(b) UI.bell({who:who, list:UI._bellList || [], open:UI._bellOpen, before:null});
+  };
+  /* S34 (N7): the school logo (Settings → School info → Logo Path) in an app header circle / on the staff login.
+     UI.schoolLogo(el, {name:nameEl}) puts the logo into el (its own content comes back if there is no logo or it cannot load).
+     The phone remembers logo + name (cvse_keep_logo / cvse_keep_sname, kept at logout) and checks Settings once a day. */
+  function logoUrl(){ try{ return localStorage.getItem('cvse_keep_logo') || ''; }catch(e){ return ''; } }
+  function logoApply(el, url){
+    if(!el) return;
+    if(!el.classList.contains('hasLogo')) el._logoOrig = el.innerHTML;          // its own content (letter / 🏫) as it is now
+    el.style.overflow = 'hidden';
+    if(!url){ el.innerHTML = el._logoOrig; el.classList.remove('hasLogo'); return; }
+    var im = doc.createElement('img'); im.alt = ''; im.className = 'schoolLogoImg';
+    im.style.cssText = 'width:100%;height:100%;object-fit:contain;border-radius:inherit;background:#fff;display:block';
+    im.onerror = function(){ el.innerHTML = el._logoOrig; el.classList.remove('hasLogo'); };
+    im.src = url; el.innerHTML = ''; el.appendChild(im); el.classList.add('hasLogo');
+  }
+  UI.schoolLogo = function(el, o){
+    o = o || {};
+    var url = logoUrl(), nm = ''; try{ nm = localStorage.getItem('cvse_keep_sname') || ''; }catch(e){}
+    logoApply(el, url); if(o.name && nm) o.name.textContent = nm;
+    var t = 0; try{ t = Number(localStorage.getItem('cvse_keep_logo_t')) || 0; }catch(e){}
+    var web = (window.CVSE_CONFIG && window.CVSE_CONFIG.WEB_URL) || '';
+    if(!web || UI.arch || (t && Date.now() - t < 86400000 && !o.fresh)) return;          // once a day is enough
+    fetch(web + '?action=getallsettings').then(function(r){ return r.json(); }).then(function(sv){
+      var m = sv && sv.settings ? sv.settings : (sv || {}), u = String(m['Logo Path'] || '').trim(), n = String(m.School_Name || '').trim();
+      try{ localStorage.setItem('cvse_keep_logo', u); localStorage.setItem('cvse_keep_sname', n); localStorage.setItem('cvse_keep_logo_t', String(Date.now())); }catch(e){}
+      if(u !== url) logoApply(el, u);
+      if(o.name && n) o.name.textContent = n;
+    }).catch(function(){});
   };
   UI.bell = function(o){
     UI._bellList = o.list || []; UI._bellOpen = o.open;

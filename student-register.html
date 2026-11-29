@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="2026.11.26-S27">
+<html lang="en"><head><meta name="app-version" content="2026.11.28-S34">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Admission Register</title>
@@ -151,7 +151,7 @@ async function boot(){
     let r = await apiGet('arget', {});
     if(!r.success){ show($('gMsg'), '❌ ' + (r.error || 'Could not load.'), 'err'); return; }
     D = r; hide($('gMsg')); UI.printDates(r.school && r.school.dateStyle);   // S22
-    drawSummary(); fillFilters();
+    drawSummary(); fillFilters(); restoreF();
     $('xBox').style.display = D.canExcel ? 'block' : 'none';
     $('main').style.display = 'block';
     apply();
@@ -236,7 +236,10 @@ function more(){
   else $('list').insertAdjacentHTML('beforeend', part.map(card).join(''));
   $('moreRow').style.display = SHOWN < VIEW.length ? 'flex' : 'none';
 }
-function openRec(adm){ window.location.href = 'student-record.html?adm=' + encodeURIComponent(adm); }
+// S34 (N5): the record's Back returns here with the same filters
+const AR_F = ['fY1', 'fY2', 'fSt', 'fCls', 'fCm', 'fG', 'fCat', 'fQ', 'fSort'];
+function openRec(adm){ let st = {}; AR_F.forEach(id => { if($(id)) st[id] = $(id).value; }); try{ history.replaceState(history.state, '', 'student-register.html?f=' + encodeURIComponent(JSON.stringify(st))); }catch(e){} window.location.href = 'student-record.html?adm=' + encodeURIComponent(adm) + '&back=' + encodeURIComponent('student-register.html?f=' + encodeURIComponent(JSON.stringify(st))); }
+function restoreF(){ try{ let f = JSON.parse(new URLSearchParams(location.search).get('f') || 'null'); if(f) AR_F.forEach(id => { if($(id) && f[id] !== undefined) $(id).value = f[id]; }); }catch(e){} }
 
 /* ---------- print ---------- */
 async function loadPics(btn, label){

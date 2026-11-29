@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="2026.11.28-S33a">
+<html lang="en"><head><meta name="app-version" content="2026.11.28-S34">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>No Dues certificate</title>
@@ -127,6 +127,7 @@ textarea{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:10px;fon
 .okbox{background:#dcfce7;border:1.5px solid #86efac;border-radius:12px;padding:12px;color:#14532d;font-weight:800;line-height:1.5}
 .nobox{background:#fee2e2;border:1.5px solid #fca5a5;border-radius:12px;padding:12px;color:#7f1d1d;font-weight:800;line-height:1.5}
 .spbox{background:#fff7ed;border:1.5px solid #fdba74;border-radius:12px;padding:12px;margin-top:12px}
+#main.regview #stuBox,#main.regview #pickBox,#main.regview #cMsg,#main.regview #result,#main.regview #mine{display:none!important}   /* S34 (N1) */
 .rrow{background:#fff;border-radius:12px;border:1px solid #eef0f3;border-left:5px solid var(--green);padding:10px 12px;margin-bottom:8px;box-shadow:0 2px 10px rgba(0,0,0,.05)}
 .rrow.sp{border-left-color:var(--orange)}.rrow.cx{border-left-color:#94a3b8;background:#f8fafc}.rrow b{color:var(--navy)}.rrow .mt{font-size:12px;color:var(--muted);font-weight:700;line-height:1.5;margin-top:3px}
 .rrow .btn{min-height:44px;padding:8px 10px;font-size:13px;margin-top:8px}
@@ -196,8 +197,9 @@ textarea{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:10px;fon
   <div id="reg" style="display:none">
     <div class="box" style="border-left-color:var(--navy)">
       <div class="title">📋 No Dues register</div>
-      <div class="meta">Every certificate given, newest first. A reprint keeps the number and says DUPLICATE COPY.</div>
-      <input class="search" id="rq" placeholder="Search admission no, name or certificate no" oninput="regDraw()" style="margin-top:10px">
+      <div class="meta">The newest certificates first, for a quick 🖨 Reprint (DUPLICATE COPY, same number) or ❌ Cancel (admin). The full register with filters, Print and Excel is in Fee Reports.</div>
+      <input class="search" id="rq" placeholder="Search admission no, name or certificate no" oninput="REG_N = 20; regDraw()" style="margin-top:10px">
+      <div class="btnrow noprint" id="regLinkRow"><button class="btn b-navy" data-nofb onclick="openRegReport()">📋 Open in Fee Reports</button></div>
       <div class="msg" id="rMsg"></div>
     </div>
     <div id="regList"></div>
@@ -241,7 +243,7 @@ function goBack(){
   if(STU){ UI.goBack('student.html'); return; }
   if(UI.innerBack()) return;
   let app = USER.role === 'admin' ? 'admin.html?tab=last' : 'accountant.html';
-  if(Q.get('from') === 'collect') UI.goBack('fees-collect.html'); else if(ADM) UI.goBack('student-record.html?adm=' + encodeURIComponent(ADM)); else UI.goBack(app);
+  if(Q.get('from') === 'collect') UI.goBack('fees-collect.html'); else if(ADM) UI.goBack(UI.refBack('student-record.html', 'student-record.html?adm=' + encodeURIComponent(ADM))); else UI.goBack(app);   // S34 (N5): keeps the record's own back=
 }
 if(!STU && USER.role !== 'admin' && USER.role !== 'accountant'){ window.location.href = 'index.html'; }
 $('wName').innerText = 'Welcome, ' + (USER.name || 'User'); $('wSub').innerText = 'Username: ' + USER.username;
@@ -253,7 +255,7 @@ let C = null, REG = null, CERT_OPEN = false;
 function rs(n, d){ return '₹' + (Number(n) || 0).toLocaleString('en-IN', {minimumFractionDigits:d || 0, maximumFractionDigits:d || 0}); }
 function showPart(p){
   $('chStu').classList.toggle('on', p === 'stu'); $('chReg').classList.toggle('on', p === 'reg');
-  $('main').querySelectorAll('#stuBox,#pickBox,#cMsg').forEach(()=>{});
+  $('main').classList.toggle('regview', p === 'reg');                // S34 (N1): the Student part (incl. "Fees paid up to") never shows in the register view
   $('result').style.display = p === 'stu' ? '' : 'none'; $('mine').style.display = p === 'stu' ? '' : 'none';
   $('stuBox').style.display = p === 'stu' ? '' : 'none'; $('pickBox').style.display = p === 'stu' && C ? '' : 'none';
   $('reg').style.display = p === 'reg' ? '' : 'none';
@@ -369,11 +371,18 @@ async function loadReg(){
     REG = r; hide($('rMsg')); regDraw();
   }catch(e){ show($('rMsg'), '❌ Could not connect. Try again.', 'err'); }
 }
+/* S34 (N4): a SHORT list here (newest 20 + Show more); the full register is Fee Reports → 📄 No Dues register */
+let REG_N = 20;
 function regDraw(){
   if(!REG) return;
   let q = $('rq').value.trim().toLowerCase(), l = REG.list.filter(x => !q || (x.adm + ' ' + x.name + ' ' + x.no).toLowerCase().indexOf(q) > -1);
-  $('regList').innerHTML = l.length ? l.map(rowHtml).join('') + (REG.more ? '<div class="meta">Only the newest 300 are shown – search to find older ones.</div>' : '') : '<div class="empty-note">' + (REG.list.length ? 'Nothing found.' : 'No certificate has been given yet.') + '</div>';
+  let part = l.slice(0, REG_N);
+  $('regList').innerHTML = l.length ? part.map(rowHtml).join('') +
+    (l.length > part.length ? '<div class="btnrow"><button class="btn b-grey" data-nofb onclick="REG_N += 20; regDraw()">Show more (' + (l.length - part.length) + ' left)</button></div>' : '') +
+    (REG.more && l.length <= part.length ? '<div class="meta">Older certificates: search here, or open the full register in Fee Reports.</div>' : '')
+    : '<div class="empty-note">' + (REG.list.length ? 'Nothing found. Older certificates are in Fee Reports → 📄 No Dues register.' : 'No certificate has been given yet.') + '</div>';
 }
+function openRegReport(){ location.href = 'fees-reports.html?report=nodues&back=' + UI.backLink(); }
 /* ---------- the certificate ---------- */
 function certHtml(c){
   let sc = c.school, s = c.student, dec = c.decimals || 0;

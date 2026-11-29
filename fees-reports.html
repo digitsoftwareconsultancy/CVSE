@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta name="app-version" content="2026.11.26-S27">
+<html lang="en"><head><meta name="app-version" content="2026.11.28-S34">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Fee Reports</title>
@@ -83,6 +83,7 @@ input,select{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:10px
 .rt th{background:#eef2f7;color:var(--navy);font-size:11.5px;padding:7px 6px;text-align:left;border-bottom:2px solid var(--navy);position:sticky;top:0;white-space:nowrap}
 .rt td{padding:6px;border-bottom:1px solid var(--line);vertical-align:top}
 .rt .n{text-align:right;white-space:nowrap}
+.rt tr.cx td{color:#94a3b8;background:#f8fafc}.rt tr.sp td{background:#fff7ed}   /* S34 (N3): cancelled grey, special approval light orange */
 .rt tr.tot td{font-weight:900;border-top:2px solid var(--navy);background:#f8fafc}
 .rt tbody tr:nth-child(even) td{background:#fafbfc}
 .tt2{font-weight:900;color:var(--navy);font-size:14px;margin:14px 0 6px}
@@ -143,7 +144,7 @@ function esc(s){ return String(s === null || s === undefined ? '' : s).replace(/
 function $(id){ return document.getElementById(id); }
 function show(el, text, kind){ el.className = 'msg show ' + kind; el.innerText = text; }
 function hide(el){ el.className = 'msg'; }
-function goBack(){ UI.goBack(USER.role === 'admin' ? 'admin.html?tab=last' : 'accountant.html'); }
+function goBack(){ if(UI.innerBack()) return; UI.goBack(UI.backTo(USER.role === 'admin' ? 'admin.html?tab=last' : 'accountant.html')); }   // S34: back= (opened from the No Dues page)
 function doLogout(){ try{ localStorage.clear(); }catch(e){} window.location.href = 'index.html'; }
 function maskD(el){
   let d = el.value.replace(/[^0-9]/g, '').substring(0, 8), o = d;
@@ -155,7 +156,7 @@ $('wName').innerText = 'Welcome, ' + (USER.name || 'User'); $('wSub').innerText 
 $('roleBadge').innerText = USER.role === 'accountant' ? 'OFFICE STAFF' : 'ADMIN';
 $('avatarLetter').innerText = String(USER.name || 'U').trim().charAt(0).toUpperCase();
 
-var M = null, DEF = null, OUT = null, BUSY = false, ICON = {DAILY:'💵', RECEIPTS:'🧾', HEADWISE:'🧩', CLASSDUES:'🏫', DEFAULTERS:'⏰', CONCESSIONS:'🎁', LEDGER:'📒', ALLDATA:'📦', LEFTDUES:'🚪', BUSLIST:'🚌'};
+var M = null, DEF = null, OUT = null, BUSY = false, ICON = {DAILY:'💵', RECEIPTS:'🧾', HEADWISE:'🧩', CLASSDUES:'🏫', DEFAULTERS:'⏰', CONCESSIONS:'🎁', LEDGER:'📒', ALLDATA:'📦', LEFTDUES:'🚪', BUSLIST:'🚌', NODUES:'📄'};
 function pad2(n){ return String(n).padStart(2, '0'); }
 function ddmm(d){ return pad2(d.getDate()) + '-' + pad2(d.getMonth() + 1) + '-' + d.getFullYear(); }
 function todayDate(){ let a = M.today.split('-'); return new Date(+a[2], +a[1] - 1, +a[0]); }
@@ -169,11 +170,13 @@ async function init(){
     if(!r.success){ show($('gMsg'), r.code === 'ROLE' ? '❌ You do not have permission to open fee reports. Ask the admin to tick "Fee reports" for you in Users.' : '❌ ' + (r.error || 'Could not load.'), 'err'); return; }
     M = r; hide($('gMsg')); UI.printDates(r.school && r.school.dateStyle);   // S22
     $('cards').innerHTML = r.reports.map(x => '<div class="go" onclick="openReport(\'' + x.key + '\')"><div class="ic">' + (ICON[x.key] || '📄') + '</div>' + esc(x.title) + '<small>' + esc(x.desc) + '</small></div>').join('');
+    let want = String(new URLSearchParams(location.search).get('report') || '').toUpperCase();   // S34 (N4): ?report=nodues from the No Dues page
+    if(want && r.reports.some(x => x.key === want)) openReport(want, true);
   }catch(e){ show($('gMsg'), '❌ Could not connect. Check internet and try again.', 'err'); }
 }
 function opts(list, all, allLabel){ return (all ? '<option value="">' + allLabel + '</option>' : '') + list.map(x => '<option value="' + esc(x[0]) + '">' + esc(x[1]) + '</option>').join(''); }
-function openReport(key){
-  DEF = M.reports.find(x => x.key === key); OUT = null; try{ UI.innerOpen(closeReport); }catch(e){}   // S27 (R7): Back = the report list
+function openReport(key, direct){
+  DEF = M.reports.find(x => x.key === key); OUT = null; if(!direct){ try{ UI.innerOpen(closeReport); }catch(e){} }   // opened straight from a link: Back leaves the page   // S27 (R7): Back = the report list
   $('pickBox').style.display = 'none'; $('fBox').style.display = ''; $('rBox').style.display = 'none'; $('pick').innerHTML = ''; hide($('gMsg'));
   $('fTitle').innerText = DEF.title; $('fDesc').innerText = DEF.desc;
   let f = DEF.filters, h = '';
@@ -182,12 +185,15 @@ function openReport(key){
     h += '<div class="chips"><button class="chip" onclick="quick(\'today\')">Today</button><button class="chip" onclick="quick(\'yday\')">Yesterday</button><button class="chip" onclick="quick(\'week\')">Last 7 days</button><button class="chip" onclick="quick(\'month\')">This month</button></div>';
     h += '<div class="row2"><div><label>From</label><input id="f_from" inputmode="numeric" maxlength="10" oninput="maskD(this)" placeholder="DD-MM-YYYY" value="' + esc(M.today) + '"></div><div><label>To</label><input id="f_to" inputmode="numeric" maxlength="10" oninput="maskD(this)" placeholder="DD-MM-YYYY" value="' + esc(M.today) + '"></div></div>';
   }
+  if(key === 'NODUES'){ setTimeout(function(){ $('f_from').value = ''; $('f_to').value = ''; }, 0); h += '<div class="help">Leave both dates empty for the whole session.</div>'; }   // S34 (N3)
   if(f.indexOf('cls') > -1) h += '<label>Class</label><select id="f_class">' + opts(M.classes.map(c => [c, 'Class ' + c]), true, 'All classes') + '</select>';
   if(f.indexOf('mode') > -1) h += '<label>Payment mode</label><select id="f_mode">' + opts(M.modes.map(c => [c, c]), true, 'All modes') + '</select>';
   if(f.indexOf('user') > -1) h += '<label>Received by</label><select id="f_user">' + opts(M.users.map(u => [u.username, u.name]), true, 'Everyone') + '</select>';
   if(f.indexOf('status') > -1) h += '<label>Receipts</label><select id="f_status"><option value="ALL">All (including cancelled)</option><option value="ACTIVE">Active only</option><option value="CANCELLED">Cancelled only</option></select>';
   if(f.indexOf('minDays') > -1) h += '<div class="row2"><div><label>Overdue at least (days)</label><input id="f_minDays" inputmode="numeric" placeholder="0" value="0"></div><div><label>Overdue at least (₹)</label><input id="f_minAmount" inputmode="numeric" placeholder="0" value="0"></div></div>';
   if(f.indexOf('sort') > -1) h += '<label>Sort by</label><select id="f_sort"><option value="class">Class and roll no</option><option value="amount">Biggest amount first</option><option value="days">Longest overdue first</option></select>';
+  if(f.indexOf('ndkind') > -1) h += '<label>Kind</label><select id="f_kind"><option value="ALL">All</option><option value="NORMAL">Normal</option><option value="SPECIAL">Special approval</option><option value="STUDENT">Student app</option><option value="CANCELLED">Cancelled</option></select>';
+  if(f.indexOf('find') > -1) h += '<label>Search</label><input id="f_find" placeholder="Admission no, name or certificate no" onkeydown="if(event.key===\'Enter\')run()">';
   if(f.indexOf('student') > -1) h += '<label>Student (name or admission no)</label><input id="f_q" placeholder="Type a name or admission no" onkeydown="if(event.key===\'Enter\')run()"><div class="help">If more than one student matches, you can choose from a list.</div>';
   $('fForm').innerHTML = h;
   window.scrollTo(0, 0);
@@ -202,7 +208,7 @@ function quick(k){
 function closeReport(){ try{ UI.innerClosed(); }catch(e){} DEF = null; OUT = null; $('fBox').style.display = 'none'; $('rBox').style.display = 'none'; $('pickBox').style.display = ''; $('pick').innerHTML = ''; hide($('gMsg')); }
 function params(adm){
   let p = {report:DEF.key};
-  ['session', 'from', 'to', 'class', 'mode', 'user', 'status', 'minDays', 'minAmount', 'sort', 'q'].forEach(k => { let e = $('f_' + k); if(e && e.value.trim() !== '') p[k] = e.value.trim(); });
+  ['session', 'from', 'to', 'class', 'mode', 'user', 'status', 'minDays', 'minAmount', 'sort', 'q', 'kind', 'find'].forEach(k => { let e = $('f_' + k); if(e && e.value.trim() !== '') p[k] = e.value.trim(); });
   if(adm) p.adm = adm;
   return p;
 }
@@ -229,7 +235,7 @@ function tableHtml(t, dec){
   let big = t.big && t.rows.length > 30, rows = big ? t.rows.slice(0, 30) : t.rows;
   let h = '<div class="tt2">' + esc(t.title) + '</div><div class="scroll"><table class="rt"><thead><tr>' + t.columns.map(c => '<th' + (c.type === 'money' || c.type === 'int' ? ' class="n"' : '') + '>' + esc(c.label) + '</th>').join('') + '</tr></thead><tbody>';
   if(!rows.length) h += '<tr><td colspan="' + t.columns.length + '" style="text-align:center;color:#64748b;font-weight:700;padding:16px">Nothing to show.</td></tr>';
-  rows.forEach(r => { h += '<tr>' + r.map((v, i) => '<td' + (t.columns[i].type === 'money' || t.columns[i].type === 'int' ? ' class="n"' : '') + '>' + cell(v, t.columns[i].type, dec) + '</td>').join('') + '</tr>'; });
+  rows.forEach((r, ri) => { h += '<tr' + (t.rowCls && t.rowCls[ri] ? ' class="' + esc(t.rowCls[ri]) + '"' : '') + '>' + r.map((v, i) => '<td' + (t.columns[i].type === 'money' || t.columns[i].type === 'int' ? ' class="n"' : '') + '>' + cell(v, t.columns[i].type, dec) + '</td>').join('') + '</tr>'; });
   if(t.foot && t.rows.length) h += '<tr class="tot">' + t.foot.map((v, i) => '<td' + (t.columns[i].type === 'money' || t.columns[i].type === 'int' ? ' class="n"' : '') + '>' + (v === '' ? '' : cell(v, t.columns[i].type, dec)) + '</td>').join('') + '</tr>';
   h += '</tbody></table></div>';
   if(big) h += '<div class="help">Showing the first 30 of ' + t.rows.length + ' rows. Tap "Download CSV" to get all rows for Excel.</div>';
